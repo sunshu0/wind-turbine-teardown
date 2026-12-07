@@ -1,0 +1,50 @@
+// Dev helper: open the built live page, drive it like a visitor, save screenshots, report page errors.
+//   node sims/wind-shared/live-test.mjs <out-dir>
+import fs from 'node:fs';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {CHROMIUM, CHROMIUM_ARGS, DIST, playwright} from '../../paths.mjs';
+const {chromium} = playwright();
+const out = path.resolve(process.argv[2] || 'teardown-out/live');
+fs.mkdirSync(out, {recursive: true});
+const browser = await chromium.launch({executablePath: CHROMIUM, args: CHROMIUM_ARGS});
+const page = await browser.newPage({viewport: {width: 1600, height: 900}, deviceScaleFactor: 1});
+const errors = [];
+page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+page.on('pageerror', (e) => errors.push(e.message));
+await page.goto(pathToFileURL(path.join(DIST, 'wind-live.html')).href);
+await page.waitForFunction(() => window.LIVE && window.LIVE.T > 0.5, null, {timeout: 60000});
+const shot = (name) => page.screenshot({path: path.join(out, `${name}.png`)});
+const state = () => page.evaluate(() => ({T: +window.LIVE.T.toFixed(2), tour: window.LIVE.tour, tier: window.LIVE.tier, cam: window.LIVE.st.camera.position.toArray().map((v) => +v.toFixed(2))}));
+const wait = (ms) => page.waitForTimeout(ms);
+await wait(2500);
+await shot('1-tour');
+console.log('tour', JSON.stringify(await state()));
+const click = async (label) => {
+  const b = await page.locator('.tb', {hasText: label}).first().boundingBox();
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+};
+await click('齿轮箱');
+await wait(2600);
+await shot('2-gearbox');
+console.log('gearbox', JSON.stringify(await state()));
+await click('爆炸拆解');
+await wait(2800);
+await shot('3-exploded');
+console.log('exploded', JSON.stringify(await state()));
+// orbit: drag on the canvas, then zoom
+await page.mouse.move(800, 450);
+await page.mouse.down();
+await page.mouse.move(980, 380, {steps: 8});
+await page.mouse.up();
+await page.mouse.wheel(0, -400);
+await wait(900);
+await shot('4-orbit');
+console.log('orbit', JSON.stringify(await state()));
+await click('剖切');
+await click('变桨轮毂');
+await wait(2600);
+await shot('5-hub');
+console.log('hub', JSON.stringify(await state()));
+console.log(errors.length ? `PAGE ERRORS:\n${errors.join('\n')}` : 'no page errors');
+await browser.close();

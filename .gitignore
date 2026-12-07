@@ -1,0 +1,8 @@
+node_modules/
+teardown/node_modules/
+teardown-out/
+teardown-skill/
+**/__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
