@@ -22,7 +22,7 @@ export const SCRIPT = [
 
 // what each view does to the machine: the cutaway mode, the parts that open, the marine layers that stay on
 export const VIEW_SETUP = {
-  hero: {cut: 'section', explode: 0, lid: 0, nose: 0, showOcean: 1, showCurrent: 1},
+  hero: {cut: 'solid', explode: 0, lid: 0, nose: 0, showOcean: 1, showCurrent: 1},
   nacelle: {cut: 'section', explode: 0, lid: 1, nose: 0, showOcean: 1, showCurrent: 1},
   tower_elec: {cut: 'section', explode: 0, lid: 0, nose: 0, showOcean: 1, showCurrent: 1},
   sea_tp: {cut: 'glass', explode: 0, lid: 0, nose: 0, showOcean: 1, showCurrent: 1},
@@ -51,7 +51,7 @@ export const phaseAt = (t) => TAU * 1.5 * t; // the electrical phases' glow, at 
  * The cut plane: 0 m slices the machine and the ground, 60 m parks it outside everything (the stage's own contract).
  * It closes again over the last second of the loop, so the frame the tour wraps on is the section the hero opens on.
  */
-const SECTION = (t) => 1 - ss(14.6, 15.5, t) + ss(19.5, 20.4, t) - ss(29.6, 30.5, t) + ss(38.9, 39.8, t);
+const SECTION = (t) => ss(4.5, 5.4, t) - ss(14.6, 15.5, t) + ss(19.5, 20.4, t) - ss(29.6, 30.5, t);
 export const cutXAt = (t) => 60 * (1 - Math.min(1, Math.max(0, SECTION(t))));
 /** The see-through shells of the waterline and the electrical views (1 = solid, 0.14 = glass). */
 export const glassAt = (t) => 1 - 0.86 * (ss(14.6, 15.5, t) - ss(19.6, 20.5, t)) - 0.86 * (ss(29.6, 30.5, t) - ss(34.6, 35.5, t));
@@ -63,7 +63,7 @@ export const noseAt = (t) => Math.min(1, Math.max(0, ss(35.5, 36.5, t) - ss(38.7
 /** The explosion opens on the last view and closes again, so the loop restarts on a whole machine. */
 export const explodeAt = (t) => Math.min(1, Math.max(0, ss(35.5, 37.3, t) - ss(38.5, 39.9, t)));
 export const coverAt = (t) => 1 - lidAt(t);
-export const cutModeAt = (t) => (t >= 39.4 ? 'section' : VIEW_SETUP[camName(t)].cut);
+export const cutModeAt = (t) => VIEW_SETUP[camName(t)].cut;
 
 // ---------------------------------------------------------------- rotor angle and anemometer: integrals, tabulated once
 const DT = 1 / 240;

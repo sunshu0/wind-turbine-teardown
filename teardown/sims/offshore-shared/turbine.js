@@ -499,7 +499,10 @@ export function buildTurbine(clipPlane) {
     parent.add(m);
     if (glassy.includes(mat) || glassyIn.includes(mat)) casingMeshes.push(m);
     if (o.cap) cutSolids.push(m);
-    if (o.order) m.renderOrder = o.order;
+    if (o.order) {
+      m.userData.baseOrder = o.order;
+      if (!glassy.includes(mat) && !glassyIn.includes(mat)) m.renderOrder = o.order;
+    }
     return m;
   };
   const grp = (parent, x = 0, y = 0, z = 0) => {
@@ -1177,7 +1180,22 @@ export function buildTurbine(clipPlane) {
   const rep = THREE.ReplaceStencilOp;
   const cap = new THREE.Mesh(
     new THREE.PlaneGeometry(34, 104),
-    new THREE.MeshStandardMaterial({color: '#3d4045', roughness: 0.64, metalness: 0, side: THREE.DoubleSide, stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc, stencilFail: rep, stencilZFail: rep, stencilZPass: rep, envMapIntensity: 0.3}),
+    new THREE.MeshStandardMaterial({
+      color: '#3d4045',
+      roughness: 0.64,
+      metalness: 0,
+      side: THREE.FrontSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -2,
+      stencilWrite: true,
+      stencilRef: 0,
+      stencilFunc: THREE.NotEqualStencilFunc,
+      stencilFail: rep,
+      stencilZFail: rep,
+      stencilZPass: rep,
+      envMapIntensity: 0.3,
+    }),
   );
   cap.rotation.y = Math.PI / 2;
   cap.position.set(0, -42, 0.5);
@@ -1195,10 +1213,9 @@ export function buildTurbine(clipPlane) {
   M.planet.userData.c0 = M.planet.color.clone();
   M.copper.forEach((m) => (m.userData.c0 = m.color.clone()));
   const ACCEL = new THREE.Color('#e8842e');
-  let cutNow = false;
-  let glassNow = 0;
-  let coverNow = 1;
-  let towerDim = 1;
+  let cutNow = null;
+  let glassNow = -1;
+  let coverNow = -1;
   /**
    * cutX: the section plane's x (60 = nothing cut, 0 = half the machine); glass: 1 solid … 0.14 see-through;
    * cv: the nacelle cover's own opacity.
@@ -1206,9 +1223,10 @@ export function buildTurbine(clipPlane) {
   const setCut = (cutX, glass, cv = 1) => {
     // the stage adds up the same way: below +50 m the section is live
     const cut = cutX < 50;
-    cap.position.x = cutX;
+    cap.position.x = cutX - 0.01;
     CLIP.set(new V3(-1, 0, 0), cutX);
-    if (cut !== cutNow) {
+    const cutChanged = cut !== cutNow;
+    if (cutChanged) {
       cutNow = cut;
       for (const m of cutMats) {
         // the spinner is a thin moulded cover: slicing it only shows its dark underside, so it stays whole
@@ -1218,31 +1236,45 @@ export function buildTurbine(clipPlane) {
       }
       for (const mat of [...helpers, cap.material]) mat.visible = cut;
     }
-    const g = Math.round(glass * 100) / 100;
-    const c = Math.round(cv * 100) / 100;
-    if (g !== glassNow || c !== coverNow) {
+    const g = glass >= 0.96 ? 1 : Math.round(glass * 100) / 100;
+    const c = cv >= 0.96 ? 1 : Math.round(cv * 100) / 100;
+    if (g !== glassNow || c !== coverNow || cutChanged) {
       glassNow = g;
       coverNow = c;
-      const see = g < 0.995;
+      const see = g < 0.96;
       for (const m of glassy) {
         const isCover = m === M.shell;
-        const o = isCover ? Math.min(g, c) : g;
-        m.transparent = o < 0.995;
+        const raw = isCover ? Math.min(g, c) : g;
+        const o = raw >= 0.96 ? 1 : raw;
+        const tr = o < 1;
+        m.transparent = tr;
         m.opacity = o;
-        m.depthWrite = o >= 0.995;
+        m.depthWrite = !tr;
         m.roughness = see ? 0.12 : m.userData.r0;
         m.envMapIntensity = see ? 1.05 : 0.6;
         m.needsUpdate = true;
       }
-      M.shellIn.transparent = Math.min(g, c) < 0.995;
-      M.shellIn.opacity = Math.min(g, c);
-      M.shellIn.depthWrite = Math.min(g, c) >= 0.995;
+      const cRaw = Math.min(g, c);
+      const cOp = cRaw >= 0.96 ? 1 : cRaw;
+      M.shellIn.transparent = cOp < 1;
+      M.shellIn.opacity = cOp;
+      M.shellIn.depthWrite = cOp >= 1;
+      M.shellIn.needsUpdate = true;
+      M.spinnerIn.transparent = g < 1;
+      M.spinnerIn.opacity = g;
+      M.spinnerIn.depthWrite = g >= 1;
+      M.spinnerIn.needsUpdate = true;
+
       cover.visible = c > 0.01;
       for (const m of casingMeshes) {
         const isCover = m.material === M.shell || m.material === M.shellIn;
-        const o = isCover ? Math.min(g, c) : g;
+        const o = isCover ? cOp : g;
         m.castShadow = o > 0.6;
-        m.userData.vis = m.material === M.shellIn || m.material === M.spinnerIn ? o > 0.6 : true;
+        m.renderOrder = o < 1 ? (m.userData.baseOrder ?? 5) : 0;
+        // When the outer shell is completely closed & opaque, hide its thin inner lining so it can never bleed through.
+        if (m.material === M.shellIn) m.userData.vis = o > 0.6 && (cut || cOp < 1);
+        else if (m.material === M.spinnerIn) m.userData.vis = false;
+        else m.userData.vis = true;
         m.visible = m.userData.vis;
       }
     }
@@ -1326,16 +1358,8 @@ export function buildTurbine(clipPlane) {
     for (const m of beaconMeshes) m.material.emissiveIntensity = 0.35 + 0.75 * lit;
     M.magnet.emissiveIntensity = 0.25 * pw + 0.3 * fgen;
 
-    // explode also opens the tower's front wall, so the step-up bay reads from the front
+    // keep the tower solid in solid mode (never force unwanted transparency during explode)
     setCut(s.cutX ?? 60, glass, cv);
-    const to = glass * (1 - 0.62 * e);
-    if (Math.abs(to - towerDim) > 0.004) {
-      towerDim = to;
-      M.tower.transparent = to < 0.995;
-      M.tower.opacity = to;
-      M.tower.depthWrite = to >= 0.995;
-      M.tower.needsUpdate = true;
-    }
     root.updateMatrixWorld(true);
   };
 

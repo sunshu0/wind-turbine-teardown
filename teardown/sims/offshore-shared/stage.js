@@ -99,10 +99,10 @@ export function createOffshoreStage({canvas, debug = {}, live = false}) {
   Object.assign(sun.shadow.camera, {left: -140, right: 140, top: 140, bottom: -140, near: 0.5, far: 720});
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.mapSize.set(live ? 2048 : 4096, live ? 2048 : 4096);
-  sun.shadow.radius = 12;
-  sun.shadow.blurSamples = 20;
-  sun.shadow.bias = -0.0002;
-  sun.shadow.normalBias = 0.06;
+  sun.shadow.radius = 8;
+  sun.shadow.blurSamples = 16;
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.14;
   scene.add(sun, sun.target);
   scene.add(new THREE.HemisphereLight('#eef7ff', '#7f8b95', 0.55));
   {
@@ -190,26 +190,39 @@ export function createOffshoreStage({canvas, debug = {}, live = false}) {
 
   let shadowS = 140;
   const MID_Y = (BOT_Y + TOP_Y) * 0.5;   // +62.5 m, the middle of the 249 m from bedrock to blade tip
-  // the shadow box grows with the shot: a foundation close-up keeps metre-level texels, the wide shots get a box that
-  // reaches from the bedrock to the blade tip. Close-ups follow the subject, wide shots centre on the machine.
+  // Snap the shadow box and target in coarse world increments so orbiting never causes shadow-map swimming.
   const fitShadow = (tx, ty, tz, d) => {
-    const s = Math.max(28, d * 0.36);
-    if (Math.abs(s - shadowS) > Math.max(2, shadowS * 0.06)) {
+    const s = Math.max(32, Math.ceil((d * 0.38) / 8) * 8);
+    if (Math.abs(s - shadowS) > Math.max(8, shadowS * 0.14)) {
       shadowS = s;
       const sc = sun.shadow.camera;
       sc.left = -s;
       sc.right = s;
       sc.top = s;
       sc.bottom = -s;
-      sc.near = 0.5;
-      sc.far = Math.max(320, s * 4 + 160);
+      sc.near = 2;
+      sc.far = Math.max(360, s * 4 + 180);
       sc.updateProjectionMatrix();
     }
-    const wide = Math.min(1, Math.max(0, (d - 90) / 260));
+    const wide = Math.min(1, Math.max(0, (d - 90) / 220));
     const cy = ty + (MID_Y - ty) * wide;
-    sun.target.position.set(tx, Math.min(TOP_Y, Math.max(BOT_Y, cy)), tz);
-    sun.position.copy(sun.target.position).addScaledVector(SUN, shadowS * 1.4 + 60);
+    // Quantize shadow target to ~2 texels so small camera pans do not crawl shadows across flat seabed/sea faces.
+    const step = Math.max(0.5, (2 * shadowS) / 256);
+    const q = (v) => Math.round(v / step) * step;
+    sun.target.position.set(q(tx * (1 - wide * 0.8)), q(Math.min(TOP_Y, Math.max(BOT_Y, cy))), q(tz * (1 - wide * 0.8)));
+    sun.position.copy(sun.target.position).addScaledVector(SUN, shadowS * 1.4 + 80);
     sun.target.updateMatrixWorld();
+  };
+
+  // Tighten camera.near proportionally to distance so 24-bit depth precision stays 10-16x sharper in wide shots.
+  const fitDepthRange = (d) => {
+    const wantNear = Math.max(0.5, Math.min(8.0, d * 0.015));
+    const wantFar = Math.max(900, d * 3.5 + 450);
+    if (Math.abs(wantNear - camera.near) / camera.near > 0.12 || Math.abs(wantFar - camera.far) / camera.far > 0.15) {
+      camera.near = wantNear;
+      camera.far = wantFar;
+      camera.updateProjectionMatrix();
+    }
   };
 
   // GTAO's radius is in view-space metres, so it follows the shot: metres around the foundation at a close-up,
@@ -234,6 +247,7 @@ export function createOffshoreStage({canvas, debug = {}, live = false}) {
     cutOn = (state.cutX ?? 60) < 50;
     if (useComposer && gtao.enabled) syncAoClip(cutOn);
     const {tx, ty, tz, az, el, d} = cam;
+    fitDepthRange(d);
     camera.position.set(tx + d * Math.cos(el) * Math.sin(az), ty + d * Math.sin(el), tz + d * Math.cos(el) * Math.cos(az));
     camera.lookAt(tx, ty, tz);
     camera.setViewOffset(size.w, size.h, -(cam.sx ?? 0), -(cam.sy ?? 0), size.w, size.h);

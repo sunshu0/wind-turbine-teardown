@@ -364,8 +364,12 @@ export function runLive() {
       u.lid += (want.lid - u.lid) * k;
       u.nose += (want.nose - u.nose) * k;
       u.cover += (want.cover - u.cover) * k;
-      u.glass += ((want.cut === 'glass' ? 0.14 : 1) - u.glass) * k;
-      u.cutX += ((want.cut === 'section' ? 0 : 60) - u.cutX) * k;
+      const targetGlass = want.cut === 'glass' ? 0.14 : 1;
+      const targetCutX = want.cut === 'section' ? 0 : 60;
+      u.glass += (targetGlass - u.glass) * k;
+      if (Math.abs(targetGlass - u.glass) < 0.025) u.glass = targetGlass;
+      u.cutX += (targetCutX - u.cutX) * k;
+      if (Math.abs(targetCutX - u.cutX) < 0.15) u.cutX = targetCutX;
       u.showOcean += ((want.ocean ? VIEW_SETUP[view].showOcean : 0) - u.showOcean) * k;
       u.showCurrent += ((want.current ? 1 : 0) - u.showCurrent) * k;
       const fk = 1 - Math.exp(-dt / 0.3);

@@ -452,13 +452,13 @@ export function buildMarine(clipPlane) {
     pile: std('#ffffff', 0.62, 0.48, {map: TX.pile}),
     pileIn: std('#3f444b', 0.7, 0.4, {side: THREE.BackSide}),
     seam: std('#9aa0a6', 0.5, 0.8),
-    silt: std('#ffffff', 0.98, 0, {map: TX.silt, side: THREE.DoubleSide}),
-    sand: std('#ffffff', 0.98, 0, {map: TX.sand, side: THREE.DoubleSide}),
-    clay: std('#ffffff', 0.98, 0, {map: TX.clay, side: THREE.DoubleSide}),
-    rock: std('#ffffff', 0.96, 0, {map: TX.rock, side: THREE.DoubleSide, emissive: new THREE.Color('#1b1f24'), emissiveIntensity: 0}),
+    silt: std('#ffffff', 0.98, 0, {map: TX.silt, side: THREE.FrontSide}),
+    sand: std('#ffffff', 0.98, 0, {map: TX.sand, side: THREE.FrontSide}),
+    clay: std('#ffffff', 0.98, 0, {map: TX.clay, side: THREE.FrontSide}),
+    rock: std('#ffffff', 0.96, 0, {map: TX.rock, side: THREE.FrontSide, emissive: new THREE.Color('#1b1f24'), emissiveIntensity: 0}),
     scour: std('#56534c', 0.96, 0.02, {flatShading: true}),
     rockChunk: std('#ffffff', 0.93, 0.02, {flatShading: true}),
-    foam: new THREE.MeshBasicMaterial({map: TX.foam, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, toneMapped: false}),
+    foam: new THREE.MeshBasicMaterial({map: TX.foam, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4}),
   };
   // The buried route is never cut. The section removes the ground around it and leaves the cable's own hardware
   // standing, exactly as the electrical path stays whole: the J-tube, the CPS, the trench furniture, the joint box and
@@ -482,14 +482,20 @@ export function buildMarine(clipPlane) {
     cpCable: std('#a8663a', 0.45, 0.8),
     rail: std(PALETTE.tpYellow, 0.55, 0.2),
   };
-  // section faces
-  const cutSteel = std('#9aa1a8', 0.55, 0.55, {side: THREE.DoubleSide});
-  const cutYellow = std('#d9a70a', 0.6, 0.3, {side: THREE.DoubleSide});
-  const cutGrout = std('#d3d0c7', 0.96, 0, {side: THREE.DoubleSide});
-  const cutSilt = std('#ffffff', 0.98, 0, {map: TX.silt, side: THREE.DoubleSide});
-  const cutSand = std('#ffffff', 0.98, 0, {map: TX.sand, side: THREE.DoubleSide});
-  const cutClay = std('#ffffff', 0.98, 0, {map: TX.clay, side: THREE.DoubleSide});
-  const cutRock = std('#ffffff', 0.96, 0, {map: TX.rock, side: THREE.DoubleSide});
+  // section faces (never clipped — sit slightly inside the kept half x < cutX facing +X)
+  const capOpts = (f, extra = {}) => ({side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: f, polygonOffsetUnits: f * 2, ...extra});
+  const cutSteel = std('#9aa1a8', 0.55, 0.55, capOpts(-3));
+  const cutYellow = std('#d9a70a', 0.6, 0.3, capOpts(-4));
+  const cutGrout = std('#d3d0c7', 0.96, 0, capOpts(-3));
+  const capSilt = std('#ffffff', 0.98, 0, capOpts(-1, {map: TX.silt}));
+  const capSand = std('#ffffff', 0.98, 0, capOpts(-1, {map: TX.sand}));
+  const capClay = std('#ffffff', 0.98, 0, capOpts(-1, {map: TX.clay}));
+  const capRock = std('#ffffff', 0.96, 0, capOpts(-1, {map: TX.rock}));
+  // clipped soil-plug body materials (distinct from unclipped section-cap planes)
+  const cutSilt = std('#ffffff', 0.98, 0, {map: TX.silt, side: THREE.FrontSide});
+  const cutSand = std('#ffffff', 0.98, 0, {map: TX.sand, side: THREE.FrontSide});
+  const cutClay = std('#ffffff', 0.98, 0, {map: TX.clay, side: THREE.FrontSide});
+  const cutRock = std('#ffffff', 0.96, 0, {map: TX.rock, side: THREE.FrontSide});
 
   const add = (parent, geo, mat, o = {}) => {
     const m = new THREE.Mesh(geo, mat);
@@ -555,16 +561,23 @@ export function buildMarine(clipPlane) {
       opacity: 0.55,
       side: THREE.DoubleSide,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 2,
       clearcoat: 0.7,
       clearcoatRoughness: 0.18,
       envMapIntensity: 0.85,
     }),
   );
-  const surface = add(ocean, surfGeo, surfMat, {shadow: false, receive: false, order: 2, name: 'seaSurface'});
+  const surface = add(ocean, surfGeo, surfMat, {shadow: false, receive: false, order: 2.2, name: 'seaSurface'});
   oceanMeshes.push(surface);
 
+  // Outer water walls use FrontSide (facing outward) and stop slightly clear of the seabed & wave troughs
+  // so rotating the camera never flips front/back alpha sorting or Z-fights the seabed rim.
+  const wallH = depth - 0.5;
+  const wallY = -depth / 2 - 0.1;
   const wallMat = clip(
-    new THREE.MeshBasicMaterial({map: TX.water, transparent: true, opacity: 0.34, side: THREE.DoubleSide, depthWrite: false, toneMapped: true}),
+    new THREE.MeshBasicMaterial({map: TX.water, transparent: true, opacity: 0.34, side: THREE.FrontSide, depthWrite: false, toneMapped: true}),
   );
   const wall = (w, h, x, y, z, rotY) => {
     const m = add(ocean, new THREE.PlaneGeometry(w, h), wallMat, {shadow: false, receive: false, order: 1});
@@ -573,16 +586,16 @@ export function buildMarine(clipPlane) {
     oceanMeshes.push(m);
     return m;
   };
-  wall(halfX * 2, depth, 0, -depth / 2, halfZ, 0); // +Z
-  wall(halfX * 2, depth, 0, -depth / 2, -halfZ, Math.PI); // -Z
-  wall(halfZ * 2, depth, halfX, -depth / 2, 0, Math.PI / 2); // +X
-  wall(halfZ * 2, depth, -halfX, -depth / 2, 0, -Math.PI / 2); // -X
+  wall((halfX - 0.08) * 2, wallH, 0, wallY, halfZ - 0.08, 0); // +Z
+  wall((halfX - 0.08) * 2, wallH, 0, wallY, -(halfZ - 0.08), Math.PI); // -Z
+  wall((halfZ - 0.08) * 2, wallH, halfX - 0.08, wallY, 0, Math.PI / 2); // +X
+  wall((halfZ - 0.08) * 2, wallH, -(halfX - 0.08), wallY, 0, -Math.PI / 2); // -X
 
-  // the body's cut face, so section mode reads as a slice of water rather than a hollow box
-  const waterCapMat = new THREE.MeshBasicMaterial({map: TX.water, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false});
-  const waterCap = new THREE.Mesh(new THREE.PlaneGeometry(halfZ * 2, depth), waterCapMat);
+  // the body's cut face, facing +X inside the kept half so section mode reads as a clean slice of water
+  const waterCapMat = new THREE.MeshBasicMaterial({map: TX.water, transparent: true, opacity: 0.3, side: THREE.FrontSide, depthWrite: false});
+  const waterCap = new THREE.Mesh(new THREE.PlaneGeometry((halfZ - 0.1) * 2, wallH), waterCapMat);
   waterCap.rotation.y = Math.PI / 2;
-  waterCap.position.set(-0.06, -depth / 2, 0);
+  waterCap.position.set(-0.1, wallY, 0);
   waterCap.renderOrder = 1.5;
   waterCap.castShadow = false;
   waterCap.receiveShadow = false;
@@ -674,20 +687,21 @@ export function buildMarine(clipPlane) {
   const TP_H = L.tpTopY - L.tpBotY;
   const TP_YC = (L.tpTopY + L.tpBotY) / 2;
 
-  const tpSkin = add(tp, new THREE.CylinderGeometry(TP_R, TP_R, TP_H, 80, 1, true), M.tp, {name: 'tpSleeve'});
-  const tpLining = add(tp, new THREE.CylinderGeometry(TP_IN, TP_IN, TP_H, 80, 1, true), M.tpIn);
+  const tpSkin = add(tp, new THREE.CylinderGeometry(TP_R, TP_R, TP_H, 80, 1, true).translate(0, TP_YC, 0), M.tp, {name: 'tpSleeve'});
+  const tpLining = add(tp, new THREE.CylinderGeometry(TP_IN, TP_IN, TP_H, 80, 1, true).translate(0, TP_YC, 0), M.tpIn);
   clip(M.tp);
   clip(M.tpIn);
   casingMeshes.push(tpSkin);
   glassMats.push({mat: M.tp, r0: 0.52, e0: 0.5});
   innerMats.push({mat: M.tpIn, r0: 0.68});
 
-  // a wet, darker band at the waterline
-  const wetBandMat = clip(std('#8a6a12', 0.72, 0.2));
-  add(tp, new THREE.CylinderGeometry(TP_R + 0.006, TP_R + 0.006, 0.34, 80, 1, true), wetBandMat, {shadow: false});
+  // a wet, darker band at the waterline (clear radial offset + polygonOffset to avoid Z-fighting at long range)
+  const wetBandMat = clip(std('#8a6a12', 0.72, 0.2, {polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2}));
+  add(tp, new THREE.CylinderGeometry(TP_R + 0.04, TP_R + 0.04, 0.38, 80, 1, true), wetBandMat, {shadow: false});
+  glassMats.push({mat: wetBandMat, r0: 0.72, e0: 0.35});
   // weld seams
   const tpmSeams = [];
-  for (const y of [-0.6, 3.2, 7.4, 11.6, 15.0]) tpmSeams.push(new THREE.TorusGeometry(TP_R + 0.004, 0.028, 5, 80).rotateX(Math.PI / 2).translate(0, y, 0));
+  for (const y of [-0.6, 3.2, 7.4, 11.6, 15.0]) tpmSeams.push(new THREE.TorusGeometry(TP_R + 0.032, 0.032, 5, 80).rotateX(Math.PI / 2).translate(0, y, 0));
   add(tp, mergeFlat(tpmSeams), M.tpSteel, {shadow: false});
 
   // top flange, tower-base bolts and the annulus the tower lands on
@@ -711,9 +725,9 @@ export function buildMarine(clipPlane) {
   add(tp, new THREE.CylinderGeometry(4.08, 4.34, 0.66, 80, 1, true).translate(0, L.tpBotY - 0.3, 0), skirtMat);
   add(tp, new THREE.TorusGeometry(3.94, 0.1, 6, 80).rotateX(Math.PI / 2).translate(0, L.tpBotY + 0.05, 0), M.rubber, {shadow: false});
 
-  // grout joint: the annulus between pile and sleeve, with shear keys at the pile interface
-  const GR_OUT = 3.80;
-  const GR_IN = 3.68;
+  // grout joint: non-overlapping annulus strictly between monopile (3.75) and TP inner lining (3.80)
+  const GR_OUT = 3.79;
+  const GR_IN = 3.76;
   const GROUT_T = L.groutTopY - L.groutBotY;
   const groutGrp = grp(tp, 'groutJoint');
   add(groutGrp, new THREE.CylinderGeometry(GR_OUT, GR_OUT, GROUT_T, 72, 1, true), M.grout);
@@ -905,7 +919,7 @@ export function buildMarine(clipPlane) {
   // ring seams
   {
     const seams = [];
-    for (let y = -6; y > L.mpToeY + 2; y -= 8) seams.push(new THREE.TorusGeometry(MP_R + 0.003, 0.02, 5, 84).rotateX(Math.PI / 2).translate(0, y, 0));
+    for (let y = -6; y > L.mpToeY + 2; y -= 8) seams.push(new THREE.TorusGeometry(MP_R + 0.03, 0.028, 5, 84).rotateX(Math.PI / 2).translate(0, y, 0));
     add(pile, mergeFlat(seams), M.seam, {shadow: false});
   }
   // marine growth: a scatter of barnacle clusters on the submerged face
@@ -922,7 +936,7 @@ export function buildMarine(clipPlane) {
     for (let i = 0; i < n; i++) {
       const a = rnd() * TAU;
       const y = -1.6 - rnd() * 14;
-      p.set(Math.cos(a) * (MP_R + 0.01), y, Math.sin(a) * (MP_R + 0.01));
+      p.set(Math.cos(a) * (MP_R + 0.045), y, Math.sin(a) * (MP_R + 0.045));
       q.setFromEuler(new THREE.Euler(rnd() * TAU, rnd() * TAU, rnd() * TAU));
       const k = 0.05 + rnd() * 0.09;
       s.set(k, k * (0.6 + rnd() * 0.5), k);
@@ -955,20 +969,25 @@ export function buildMarine(clipPlane) {
     clip(M.bracket);
   }
 
-  // the soil plug inside the driven pile, one band per stratum (double-sided, so the section stays solid)
+  // slightly darker tint for soil-plug section caps so the buried monopile cavity reads clearly against outer strata
+  const plugCapSilt = std('#c8c4bc', 0.98, 0, capOpts(-2, {map: TX.silt}));
+  const plugCapSand = std('#c8c4bc', 0.98, 0, capOpts(-2, {map: TX.sand}));
+  const plugCapClay = std('#c8c4bc', 0.98, 0, capOpts(-2, {map: TX.clay}));
+  const plugCapRock = std('#c4c8ce', 0.96, 0, capOpts(-2, {map: TX.rock}));
+  // the soil plug inside the driven pile, one band per stratum (distinct unclipped cap materials)
   const plug = grp(pile, 'soilPlug');
   for (const m of [cutSilt, cutSand, cutClay, cutRock]) clip(m);
   const plugMats = [
-    {y0: -34, y1: -30, mat: cutSilt},
-    {y0: -44, y1: -34, mat: cutSand},
-    {y0: -53, y1: -44, mat: cutClay},
-    {y0: L.mpToeY, y1: -53, mat: cutRock},
+    {y0: -34, y1: -30, mat: cutSilt, cap: plugCapSilt},
+    {y0: -44, y1: -34, mat: cutSand, cap: plugCapSand},
+    {y0: -53, y1: -44, mat: cutClay, cap: plugCapClay},
+    {y0: L.mpToeY, y1: -53, mat: cutRock, cap: plugCapRock},
   ];
   for (const p of plugMats) {
     const h = p.y1 - p.y0;
     const yc = (p.y0 + p.y1) / 2;
-    add(plug, new THREE.CylinderGeometry(MP_IN - 0.02, MP_IN - 0.02, h, 64, 1, false).translate(0, yc, 0), p.mat);
-    cutCap(plug, planeUV(MP_IN * 2 - 0.04, h, 3), p.mat, yc, 0, -0.1, 4.2);
+    add(plug, new THREE.CylinderGeometry(MP_IN - 0.08, MP_IN - 0.08, h - 0.06, 64, 1, false).translate(0, yc, 0), p.mat);
+    cutCap(plug, planeUV(MP_IN * 2 - 0.16, h - 0.04, 3), p.cap, yc, 0, -0.09, 4.2);
   }
   clip(M.silt);
   clip(M.sand);
@@ -989,23 +1008,24 @@ export function buildMarine(clipPlane) {
     const m = add(parent, boxUV(w, h, d, 3).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), mat);
     return m;
   };
-  // silt (-30 .. -34) is split around the excavated cable trench
-  layerBox(soil, -halfX, halfX, -halfZ, -TR_HW, SILT.yBot, SILT.yTop, M.silt);
-  layerBox(soil, -halfX, halfX, TR_HW, halfZ, SILT.yBot, SILT.yTop, M.silt);
-  layerBox(soil, -halfX, TR_X0, -TR_HW, TR_HW, SILT.yBot, SILT.yTop, M.silt);
-  layerBox(soil, TR_X0, TR_X1, -TR_HW, TR_HW, SILT.yBot, TR_FLOOR, M.silt);
-  layerBox(soil, -halfX, halfX, -halfZ, halfZ, SAND.yBot, SAND.yTop, M.sand);
-  layerBox(soil, -halfX, halfX, -halfZ, halfZ, CLAY.yBot, CLAY.yTop, M.clay);
-  layerBox(soil, -halfX, halfX, -halfZ, halfZ, ROCK.yBot, ROCK.yTop, M.rock);
+  // Micro-insets (2 cm) eliminate every coplanar internal seam between adjacent strata & trench split blocks.
+  const EPS = 0.025;
+  layerBox(soil, -halfX, halfX, -halfZ, -TR_HW - EPS, SILT.yBot + EPS, SILT.yTop, M.silt);
+  layerBox(soil, -halfX, halfX, TR_HW + EPS, halfZ, SILT.yBot + EPS, SILT.yTop, M.silt);
+  layerBox(soil, -halfX, TR_X0 - EPS, -TR_HW, TR_HW, SILT.yBot + EPS, SILT.yTop, M.silt);
+  layerBox(soil, TR_X0, TR_X1, -TR_HW, TR_HW, SILT.yBot + EPS, TR_FLOOR, M.silt);
+  layerBox(soil, -halfX, halfX, -halfZ, halfZ, SAND.yBot + EPS, SAND.yTop - EPS, M.sand);
+  layerBox(soil, -halfX, halfX, -halfZ, halfZ, CLAY.yBot + EPS, CLAY.yTop - EPS, M.clay);
+  layerBox(soil, -halfX, halfX, -halfZ, halfZ, ROCK.yBot, ROCK.yTop - EPS, M.rock);
 
-  // the cut faces of the four strata at the section plane (the first thing the +X camera meets)
-  cutCap(soil, planeUV(halfZ * 2, SILT.yTop - SILT.yBot, 3), cutSilt, (SILT.yTop + SILT.yBot) / 2, 0, -0.02);
-  cutCap(soil, planeUV(halfZ * 2, SAND.yTop - SAND.yBot, 3), cutSand, (SAND.yTop + SAND.yBot) / 2, 0, -0.02);
-  cutCap(soil, planeUV(halfZ * 2, CLAY.yTop - CLAY.yBot, 3), cutClay, (CLAY.yTop + CLAY.yBot) / 2, 0, -0.02);
-  cutCap(soil, planeUV(halfZ * 2, ROCK.yTop - ROCK.yBot, 3), cutRock, (ROCK.yTop + ROCK.yBot) / 2, 0, -0.02);
+  // unclipped section faces of the four strata at x = cutX - 0.14 (behind pile/plug caps)
+  cutCap(soil, planeUV(halfZ * 2 - 0.08, SILT.yTop - SILT.yBot - 0.02, 3), capSilt, (SILT.yTop + SILT.yBot) / 2, 0, -0.14);
+  cutCap(soil, planeUV(halfZ * 2 - 0.08, SAND.yTop - SAND.yBot - 0.04, 3), capSand, (SAND.yTop + SAND.yBot) / 2, 0, -0.14);
+  cutCap(soil, planeUV(halfZ * 2 - 0.08, CLAY.yTop - CLAY.yBot - 0.04, 3), capClay, (CLAY.yTop + CLAY.yBot) / 2, 0, -0.14);
+  cutCap(soil, planeUV(halfZ * 2 - 0.08, ROCK.yTop - ROCK.yBot - 0.02, 3), capRock, (ROCK.yTop + ROCK.yBot) / 2, 0, -0.14);
 
   // gravel bedding on the trench floor
-  layerBox(soil, TR_X0, TR_X1, -TR_HW + 0.02, TR_HW - 0.02, TR_FLOOR, TR_FLOOR + 0.48, K.gravel);
+  layerBox(soil, TR_X0 + 0.05, TR_X1 - 0.05, -TR_HW + 0.06, TR_HW - 0.06, TR_FLOOR + 0.02, TR_FLOOR + 0.46, K.gravel);
   // trench contents: cable saddles, partial backfill, concrete mattresses, the joint box
   const trench = grp(soil, 'cableTrench');
   {
@@ -1027,7 +1047,7 @@ export function buildMarine(clipPlane) {
       [52.0, 55.8],
     ];
     for (const [x0, x1] of mats) {
-      layerBox(trench, x0 + 0.1, x1 - 0.1, -TR_HW + 0.1, TR_HW - 0.1, TR_FLOOR + 0.4, -30.06, K.backfill);
+      layerBox(trench, x0 + 0.12, x1 - 0.12, -TR_HW + 0.14, TR_HW - 0.14, TR_FLOOR + 0.50, -30.10, K.backfill);
       const slab = add(trench, boxUV(x1 - x0, 0.5, 7.3, 2.4).translate((x0 + x1) / 2, -29.8, 0), K.concrete);
       slab.castShadow = true;
       const eyes = [];
@@ -1088,7 +1108,7 @@ export function buildMarine(clipPlane) {
       [6.6, -28.55],
       [10.0, -29.2],
       [13.5, -29.72],
-      [16.5, -30.0],
+      [16.5, -30.25],
     ];
     const scourY = (r) => {
       for (let i = 1; i < prof.length; i++) {
@@ -1243,18 +1263,19 @@ export function buildMarine(clipPlane) {
       caps.push(m);
       return m;
     };
-    strip(pile, PILE_H, PILE_YC, MP_R - MP_W / 2, MP_W, cutSteel, -0.14);
-    strip(pile, PILE_H, PILE_YC, -(MP_R - MP_W / 2), MP_W, cutSteel, -0.14);
-    strip(tp, TP_H, TP_YC, TP_R - TP_W / 2, TP_W, cutYellow, -0.18);
-    strip(tp, TP_H, TP_YC, -(TP_R - TP_W / 2), TP_W, cutYellow, -0.18);
+    strip(pile, PILE_H, PILE_YC, MP_R - MP_W / 2, MP_W, cutSteel, -0.06);
+    strip(pile, PILE_H, PILE_YC, -(MP_R - MP_W / 2), MP_W, cutSteel, -0.06);
+    strip(tp, TP_H, TP_YC, TP_R - TP_W / 2, TP_W, cutYellow, -0.02);
+    strip(tp, TP_H, TP_YC, -(TP_R - TP_W / 2), TP_W, cutYellow, -0.02);
     // the grout annulus and its shear keys at the pile interface
     const gw = GR_OUT - GR_IN;
     for (const s of [-1, 1]) {
       const g = new THREE.Mesh(new THREE.BoxGeometry(0.02, GROUT_T, gw), cutGrout);
-      g.position.set(-0.16, (L.groutTopY + L.groutBotY) / 2, s * (GR_IN + gw / 2));
+      g.position.set(-0.04, (L.groutTopY + L.groutBotY) / 2, s * (GR_IN + gw / 2));
       g.castShadow = false;
       g.receiveShadow = false;
-      g.userData.off = -0.16;
+      g.userData.off = -0.04;
+      g.userData.limit = 4.2;
       g.visible = false;
       tp.add(g);
       caps.push(g);
@@ -1267,7 +1288,8 @@ export function buildMarine(clipPlane) {
     keyMesh.castShadow = false;
     keyMesh.receiveShadow = false;
     keyMesh.visible = false;
-    keyMesh.userData.off = -0.2;
+    keyMesh.userData.off = -0.01;
+    keyMesh.userData.limit = 4.2;
     tp.add(keyMesh);
     caps.push(keyMesh);
   }
@@ -1322,22 +1344,24 @@ export function buildMarine(clipPlane) {
   };
 
   // two foam sheets around the pile foot at the waterline, spinning slowly and breathing with the swell
-  const foamA = add(ocean, new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2), M.foam, {shadow: false, receive: false, order: 2.4});
-  const foamB = add(ocean, new THREE.PlaneGeometry(9.5, 9.5).rotateX(-Math.PI / 2), M.foam.clone(), {shadow: false, receive: false, order: 2.5});
+  const foamA = add(ocean, new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2), M.foam, {shadow: false, receive: false, order: 2.6});
+  const foamB = add(ocean, new THREE.PlaneGeometry(9.5, 9.5).rotateX(-Math.PI / 2), M.foam.clone(), {shadow: false, receive: false, order: 2.8});
   foamB.material.opacity = 0.5;
-  foamA.position.y = 0.06;
-  foamB.position.y = 0.1;
+  foamA.position.y = 0.35;
+  foamB.position.y = 0.46;
   foamB.rotation.y = 1.7;
   clip(M.foam);
   clip(foamB.material);
   oceanMeshes.push(foamA, foamB);
 
-  const glassNow = {v: -1};
-  const applyGlass = (g) => {
-    if (Math.abs(g - glassNow.v) < 0.004) return;
-    glassNow.v = g;
-    const op = 0.14 + 0.86 * g;
-    const see = op < 0.985;
+  const glassNow = {v: -1, cut: null};
+  const applyGlass = (g, cut) => {
+    const snapped = g >= 0.96 ? 1 : g;
+    if (Math.abs(snapped - glassNow.v) < 0.004 && cut === glassNow.cut) return;
+    glassNow.v = snapped;
+    glassNow.cut = cut;
+    const op = snapped >= 1 ? 1 : 0.14 + 0.86 * snapped;
+    const see = op < 1;
     for (const e of glassMats) {
       e.mat.transparent = see;
       e.mat.opacity = op;
@@ -1352,6 +1376,9 @@ export function buildMarine(clipPlane) {
       e.mat.depthWrite = !see;
       e.mat.needsUpdate = true;
     }
+    // Hide thin inner cylinder linings when closed & solid so they can never bleed through outer skin.
+    tpLining.visible = cut || see;
+    pileLining.visible = cut || see;
     for (const m of casingMeshes) m.castShadow = op > 0.6;
   };
 
@@ -1367,8 +1394,8 @@ export function buildMarine(clipPlane) {
     }
     if (Math.abs(cutX - cutXNow) > 0.002) {
       cutXNow = cutX;
-      for (const c of caps) c.position.x = cutX - c.userData.off;
-      waterCap.position.x = cutX - 0.06;
+      for (const c of caps) c.position.x = cutX + c.userData.off;
+      waterCap.position.x = cutX - 0.1;
     }
     // a cap only belongs to the object the plane is actually passing through (the cut sweeps in over one second)
     for (const c of caps) c.visible = cut && Math.abs(cutX) <= (c.userData.limit ?? 999);
@@ -1407,15 +1434,16 @@ export function buildMarine(clipPlane) {
     if (oceanFade > 0.02) {
       const h0 = updateWaves(t, hs, waveTp);
       const pulse = 0.5 + 0.5 * Math.sin(t * 1.9 + 0.4);
-      foamA.position.y = h0 + 0.06;
-      foamB.position.y = h0 + 0.1;
+      const crest = Math.max(0.28, hs * 0.22);
+      foamA.position.y = h0 + crest;
+      foamB.position.y = h0 + crest + 0.12;
       foamA.scale.setScalar(1 + 0.045 * pulse);
       foamB.scale.setScalar(1 + 0.07 * pulse);
       foamA.rotation.y = t * 0.045;
       foamB.rotation.y = 1.7 - t * 0.06;
     }
     applyOcean(oceanFade);
-    applyGlass(glass);
+    applyGlass(glass, cut);
     applyCut(cutX, cut);
 
     tp.position.y = 4.6 * ex;
